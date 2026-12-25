@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Floresta VR</title>
+<style>
+body{margin:0;background:#173524;color:#fff;font-family:system-ui;text-align:center;overflow:hidden}
+#menu{padding:24px}
+input,button{font-size:20px;padding:12px;margin:6px;border-radius:12px;border:0}
+canvas{display:block}
+</style>
+<body>
+<div id="menu">
+  <h2>Floresta VR</h2>
+  <p>Todos que digitarem o mesmo código jogam juntos.</p>
+  <input id="sala" value="pedro123"><br>
+  <button id="btn">Jogar</button>
+  <p id="msg"></p>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const T = THREE, cena = new T.Scene();
+cena.background = new T.Color("#8fd0f0");
+cena.fog = new T.Fog("#8fd0f0", 15, 55);
+cena.add(new T.HemisphereLight("#ffffff", "#355e2b", 1));
+
+function peca(geo, cor, x, y, z, pai = cena) {
+  const m = new T.Mesh(geo, new T.MeshLambertMaterial({ color: cor }));
+  m.position.set(x, y, z); pai.add(m); return m;
+}
+peca(new T.CylinderGeometry(30, 30, 1, 40), "#4c8c3a", 0, -0.5, 0);
+const obstaculos = [];
+for (let i = 1; i <= 45; i++) {
+  const a = i * 2.4, d = 3 + i * 0.55, x = Math.cos(a) * d, z = Math.sin(a) * d;
+  if (i % 4 === 0) {
+    peca(new T.DodecahedronGeometry(0.9), "#7d8288", x, 0.4, z);
+    obstaculos.push([x, z, 1]);
+  } else {
+    const h = 3 + i % 3;
+    peca(new T.CylinderGeometry(0.35, 0.5, h, 8), "#6b4423", x, h / 2, z);
+    peca(new T.IcosahedronGeometry(1.7, 1), i % 2 ? "#2f6b2a" : "#3f8534", x, h + 0.8, z);
+    obstaculos.push([x, z, 0.7]);
+  }
+}
+
+const cam = new T.PerspectiveCamera(80, 1, 0.05, 100);
+const render = new T.WebGLRenderer({ antialias: true });
+const eu = { x: 0, z: 0, agachado: false, cor: "#" + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, "0") };
+let sensor = null, andaAte = 0, grav = 9.8, ultimoPasso = 0, ultimoImpulso = 0;
+
+addEventListener("deviceorientation", e => { if (e.alpha !== null) sensor = e; });
+addEventListener("devicemotion", e => {
+  const a = e.accelerationIncludingGravity;
+  if (!a || a.x === null) return;
+  const m = Math.hypot(a.x, a.y, a.z), agora = performance.now();
+  grav = grav * 0.9 + m * 0.1;
+  const d = m - grav;
+  if (Math.abs(d) > 2.5 && agora - ultimoPasso > 250) {
+    if (agora - ultimoPasso < 700) { andaAte = agora + 600; eu.agachado = false; }
+    ultimoPasso = agora;
+  } else if (Math.abs(d) > 1.2 && agora - ultimoPasso > 900 && agora - ultimoImpulso > 900) {
+    eu.agachado = d < 0; ultimoImpulso = agora;
+  }
+});
+
+const outros = {};
+let conexoes = [], peer;
+function avatar(cor) {
+  const g = new T.Group();
+  peca(new T.SphereGeometry(0.4, 12, 10), cor, 0, -0.7, 0, g);
+  peca(new T.SphereGeometry(0.28, 12, 10)
