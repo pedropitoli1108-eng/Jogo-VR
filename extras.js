@@ -104,4 +104,60 @@ function interface2(agora, dt) {
     const dx = p[8].x - p[5].x, dy = p[8].y - p[5].y, d = Math.hypot(dx, dy) || 1;
     for (let s = 0; s < 500 && !alvo; s += 8) {
       const q = { x: p[8].x + dx / d * s, y: p[8].y + dy / d * s };
-      const b = lista.find(b => den
+            const b = lista.find(b => dentro(q, b));
+      if (b) { alvo = b; ponta = q; }
+    }
+    g2.lineWidth = 3; g2.beginPath(); g2.moveTo(p[8].x, p[8].y);
+    g2.lineTo(ponta ? ponta.x : p[8].x + dx / d * 250, ponta ? ponta.y : p[8].y + dy / d * 250);
+    g2.stroke(); g2.shadowBlur = 0;
+  }
+  const chave = alvo && alvo.x + "," + alvo.y;
+  if (chave !== mira) { mira = chave; tempo = 0; travado = false; }
+  if (alvo && !travado) {
+    tempo += dt;
+    g2.strokeStyle = "#fff"; g2.lineWidth = 8; g2.beginPath();
+    g2.arc(ponta.x, ponta.y, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * tempo / 3); g2.stroke();
+    if (tempo >= 3) { travado = true; alvo.f(); }
+  }
+  const apertou = fechada && !pinca;
+  if (apertou && alvo) { travado = true; alvo.f(); }
+  else if (apertou) age();
+  if (clique) { const b = lista.find(b => dentro(clique, b)); b ? b.f() : age(); clique = null; }
+
+  // escalar: pinça perto da torre e puxe a mão para baixo
+  const perto = Math.hypot(eu.x - TX, eu.z - TZ) < 2.6;
+  if (fechada && perto) {
+    if (maoY !== null) alt = Math.max(0, Math.min(2.5, alt + (y - maoY) / 130));
+    maoY = y;
+  } else {
+    maoY = null;
+    let chao = 0;
+    if (Math.abs(eu.x - TX) <= 1.3 && Math.abs(eu.z - TZ) <= 1.3 && alt >= 2.1) chao = 2.5;
+    else if (eu.x > TX + 1.3 && eu.x < TX + 4.3 && Math.abs(eu.z - TZ) < 0.6) {
+      const h = 2.5 * (1 - (eu.x - TX - 1.3) / 3);
+      if (alt >= h - 0.5) { chao = h; eu.x += 2.5 * dt; }
+    }
+    alt = alt > chao ? Math.max(chao, alt - 4 * dt) : chao;
+  }
+  pinca = fechada;
+  golpe = Math.max(0, golpe - dt);
+  if (tem) picareta.rotation.x = -golpe * 4;
+  g2.fillStyle = "#fff"; g2.font = "24px system-ui";
+  g2.fillText("Pedras: " + pontos, 300, 480);
+  textura.needsUpdate = true;
+}
+
+const desenha = render.render.bind(render);
+render.render = (s, c) => { c.position.y += alt; desenha(s, c); c.position.y -= alt; };
+const base = quadro;
+let anterior = performance.now();
+quadro = agora => {
+  interface2(agora, Math.min((agora - anterior) / 1000, 0.1));
+  anterior = agora;
+  base(agora);
+};
+envia = () => {
+  if (!peer?.id) return;
+  const p = { id: peer.id, x: eu.x, y: cam.position.y + alt, z: eu.z, r: rumo, cor: eu.cor };
+  conexoes.forEach(c => c.open && c.send(p));
+};
