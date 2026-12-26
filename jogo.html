@@ -69,4 +69,89 @@ let conexoes = [], peer;
 function avatar(cor) {
   const g = new T.Group();
   peca(new T.SphereGeometry(0.4, 12, 10), cor, 0, -0.7, 0, g);
-  peca(new T.SphereGeometry(0.28, 12, 10)
+  peca(new T.SphereGeometry(0.28, 12, 10), cor, 0, -0.15, 0, g);
+  for (const x of [-0.1, 0.1]) peca(new T.SphereGeometry(0.06), "#111", x, -0.1, -0.26, g);
+  for (const x of [-0.5, 0.5]) peca(new T.SphereGeometry(0.16), cor, x, -0.8, -0.1, g);
+  cena.add(g); return g;
+}
+function recebe(p) {
+  const o = outros[p.id] || (outros[p.id] = { g: avatar(p.cor) });
+  o.g.position.set(p.x, p.y, p.z); o.g.rotation.y = p.r; o.visto = Date.now();
+}
+function liga(c, souDono) {
+  c.on("open", () => conexoes.push(c));
+  c.on("data", p => {
+    recebe(p);
+    if (souDono) conexoes.forEach(o => o !== c && o.send(p));
+  });
+  c.on("close", () => conexoes = conexoes.filter(o => o !== c));
+}
+function conecta(sala) {
+  const id = "floresta-vr-" + sala;
+  peer = new Peer(id);
+  peer.on("connection", c => liga(c, true));
+  peer.on("error", e => {
+    if (e.type !== "unavailable-id") return;
+    peer = new Peer();
+    peer.on("open", () => liga(peer.connect(id), false));
+  });
+}
+
+document.getElementById("btn").onclick = async () => {
+  try { await DeviceMotionEvent.requestPermission?.(); await DeviceOrientationEvent.requestPermission?.(); } catch {}
+  document.documentElement.requestFullscreen?.().then(() => screen.orientation.lock("landscape")).catch(() => {});
+  conecta(document.getElementById("sala").value.trim());
+  document.getElementById("menu").remove();
+  document.body.appendChild(render.domElement);
+  requestAnimationFrame(quadro);
+  setInterval(envia, 80);
+};
+
+const euler = new T.Euler(), giro = new T.Quaternion(), olhar = new T.Vector3();
+const ajuste = new T.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2), eixoZ = new T.Vector3(0, 0, 1);
+let rumo = 0, antes = performance.now();
+
+function envia() {
+  if (!peer?.id) return;
+  const p = { id: peer.id, x: eu.x, y: cam.position.y, z: eu.z, r: rumo, cor: eu.cor };
+  conexoes.forEach(c => c.open && c.send(p));
+}
+
+function quadro(agora) {
+  const dt = Math.min((agora - antes) / 1000, 0.05); antes = agora;
+  if (sensor) {
+    const r = T.MathUtils.degToRad;
+    euler.set(r(sensor.beta), r(sensor.alpha), -r(sensor.gamma), "YXZ");
+    cam.quaternion.setFromEuler(euler).multiply(ajuste)
+      .multiply(giro.setFromAxisAngle(eixoZ, -r(screen.orientation?.angle || 0)));
+  }
+  cam.getWorldDirection(olhar);
+  rumo = Math.atan2(-olhar.x, -olhar.z);
+  if (agora < andaAte) {
+    eu.x -= Math.sin(rumo) * 3.5 * dt; eu.z -= Math.cos(rumo) * 3.5 * dt;
+  }
+  for (const [x, z, raio] of obstaculos) {
+    const dx = eu.x - x, dz = eu.z - z, d = Math.hypot(dx, dz);
+    if (d < raio && d > 0) { eu.x = x + dx / d * raio; eu.z = z + dz / d * raio; }
+  }
+  const dist = Math.hypot(eu.x, eu.z);
+  if (dist > 29) { eu.x *= 29 / dist; eu.z *= 29 / dist; }
+  cam.position.y += ((eu.agachado ? 0.8 : 1.6) - cam.position.y) * 0.15;
+
+  for (const id in outros) if (Date.now() - outros[id].visto > 4000) { cena.remove(outros[id].g); delete outros[id]; }
+
+  const W = innerWidth, H = innerHeight;
+  render.setSize(W, H);
+  render.setScissorTest(true);
+  cam.aspect = W / 2 / H; cam.updateProjectionMatrix();
+  [-0.032, 0.032].forEach((lado, i) => {
+    cam.position.set(eu.x + Math.cos(rumo) * lado, cam.position.y, eu.z - Math.sin(rumo) * lado);
+    render.setViewport(i * W / 2, 0, W / 2, H);
+    render.setScissor(i * W / 2, 0, W / 2, H);
+    render.render(cena, cam);
+  });
+  requestAnimationFrame(quadro);
+}
+</script>
+</body>
+</html>
